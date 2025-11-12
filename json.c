@@ -142,6 +142,76 @@ static JsonValue* parse_string(Parser *p) {
     return value;
 }
 
+// Parse array
+static JsonValue* parse_array(Parser *p) {
+    if (peek(p) != '[') {
+        return NULL;
+    }
+    next(p);  // Skip [
+    
+    JsonArray *array = malloc(sizeof(JsonArray));
+    array->capacity = 8;
+    array->count = 0;
+    array->values = malloc(sizeof(JsonValue*) * array->capacity);
+    
+    skip_whitespace(p);
+    
+    // Empty array
+    if (peek(p) == ']') {
+        next(p);
+        JsonValue *value = malloc(sizeof(JsonValue));
+        value->type = JSON_ARRAY;
+        value->value.array = array;
+        return value;
+    }
+    
+    // Parse elements
+    while (true) {
+        skip_whitespace(p);
+        
+        JsonValue *element = parse_value(p);
+        if (element == NULL) {
+            // Cleanup on error
+            for (size_t i = 0; i < array->count; i++) {
+                json_free(array->values[i]);
+            }
+            free(array->values);
+            free(array);
+            return NULL;
+        }
+        
+        // Grow array if needed
+        if (array->count >= array->capacity) {
+            array->capacity *= 2;
+            array->values = realloc(array->values, sizeof(JsonValue*) * array->capacity);
+        }
+        
+        array->values[array->count++] = element;
+        
+        skip_whitespace(p);
+        
+        if (peek(p) == ']') {
+            next(p);
+            break;
+        } else if (peek(p) == ',') {
+            next(p);
+        } else {
+            // Error: expected , or ]
+            for (size_t i = 0; i < array->count; i++) {
+                json_free(array->values[i]);
+            }
+            free(array->values);
+            free(array);
+            return NULL;
+        }
+    }
+    
+    JsonValue *value = malloc(sizeof(JsonValue));
+    value->type = JSON_ARRAY;
+    value->value.array = array;
+    return value;
+}
+
 // Parse number
 static JsonValue* parse_number(Parser *p) {
     size_t start = p->pos;
@@ -211,11 +281,13 @@ static JsonValue* parse_value(Parser *p) {
         return parse_bool(p);
     } else if (c == '"') {
         return parse_string(p);
+    } else if (c == '[') {
+        return parse_array(p);
     } else if (c == '-' || isdigit(c)) {
         return parse_number(p);
     }
     
-    // TODO: arrays, objects
+    // TODO: objects
     return NULL;
 }
 
@@ -243,8 +315,15 @@ void json_free(JsonValue *value) {
     // Free nested data
     if (value->type == JSON_STRING && value->value.string != NULL) {
         free(value->value.string);
+    } else if (value->type == JSON_ARRAY && value->value.array != NULL) {
+        JsonArray *array = value->value.array;
+        for (size_t i = 0; i < array->count; i++) {
+            json_free(array->values[i]);
+        }
+        free(array->values);
+        free(array);
     }
-    // TODO: Free arrays and objects
+    // TODO: Free objects
     
     free(value);
 }
@@ -268,6 +347,16 @@ void json_print(const JsonValue *value) {
             break;
         case JSON_STRING:
             printf("\"%s\"", value->value.string ? value->value.string : "");
+            break;
+        case JSON_ARRAY:
+            printf("[");
+            if (value->value.array) {
+                for (size_t i = 0; i < value->value.array->count; i++) {
+                    if (i > 0) printf(", ");
+                    json_print(value->value.array->values[i]);
+                }
+            }
+            printf("]");
             break;
         default:
             printf("(not implemented)");

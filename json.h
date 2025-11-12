@@ -19,6 +19,13 @@ typedef struct JsonValue JsonValue;
 typedef struct JsonObject JsonObject;
 typedef struct JsonArray JsonArray;
 
+// JSON array structure
+struct JsonArray {
+    JsonValue **values;
+    size_t count;
+    size_t capacity;
+};
+
 // JSON value structure
 struct JsonValue {
     JsonType type;
