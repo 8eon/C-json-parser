@@ -70,6 +70,78 @@ static JsonValue* parse_bool(Parser *p) {
     return NULL;
 }
 
+// Parse string
+static JsonValue* parse_string(Parser *p) {
+    if (peek(p) != '"') {
+        return NULL;
+    }
+    next(p);  // Skip opening quote
+    
+    // Count length first (for allocation)
+    size_t start = p->pos;
+    size_t len = 0;
+    
+    while (peek(p) != '"' && peek(p) != '\0') {
+        if (peek(p) == '\\') {
+            next(p);  // Skip backslash
+            if (peek(p) == '\0') {
+                return NULL;  // Invalid escape at end
+            }
+            next(p);  // Skip escaped char
+        } else {
+            next(p);
+        }
+        len++;
+    }
+    
+    if (peek(p) != '"') {
+        return NULL;  // Unterminated string
+    }
+    
+    // Allocate and copy
+    char *str = malloc(len + 1);
+    p->pos = start;  // Reset to start of string content
+    size_t i = 0;
+    
+    while (peek(p) != '"') {
+        if (peek(p) == '\\') {
+            next(p);  // Skip backslash
+            char escaped = next(p);
+            // Handle escape sequences
+            switch (escaped) {
+                case '"':  str[i++] = '"'; break;
+                case '\\': str[i++] = '\\'; break;
+                case '/':  str[i++] = '/'; break;
+                case 'b':  str[i++] = '\b'; break;
+                case 'f':  str[i++] = '\f'; break;
+                case 'n':  str[i++] = '\n'; break;
+                case 'r':  str[i++] = '\r'; break;
+                case 't':  str[i++] = '\t'; break;
+                case 'u':  // Unicode escape - simplified (just copy for now)
+                    str[i++] = '?';
+                    // Skip 4 hex digits
+                    for (int j = 0; j < 4 && peek(p) != '\0'; j++) {
+                        next(p);
+                    }
+                    break;
+                default:
+                    str[i++] = escaped;
+                    break;
+            }
+        } else {
+            str[i++] = next(p);
+        }
+    }
+    str[i] = '\0';
+    
+    next(p);  // Skip closing quote
+    
+    JsonValue *value = malloc(sizeof(JsonValue));
+    value->type = JSON_STRING;
+    value->value.string = str;
+    return value;
+}
+
 // Parse number
 static JsonValue* parse_number(Parser *p) {
     size_t start = p->pos;
@@ -137,11 +209,13 @@ static JsonValue* parse_value(Parser *p) {
         return parse_null(p);
     } else if (c == 't' || c == 'f') {
         return parse_bool(p);
+    } else if (c == '"') {
+        return parse_string(p);
     } else if (c == '-' || isdigit(c)) {
         return parse_number(p);
     }
     
-    // TODO: strings, arrays, objects
+    // TODO: arrays, objects
     return NULL;
 }
 
@@ -166,7 +240,11 @@ void json_free(JsonValue *value) {
         return;
     }
     
-    // TODO: Free nested structures (strings, arrays, objects)
+    // Free nested data
+    if (value->type == JSON_STRING && value->value.string != NULL) {
+        free(value->value.string);
+    }
+    // TODO: Free arrays and objects
     
     free(value);
 }
@@ -187,6 +265,9 @@ void json_print(const JsonValue *value) {
             break;
         case JSON_NUMBER:
             printf("%g", value->value.number);
+            break;
+        case JSON_STRING:
+            printf("\"%s\"", value->value.string ? value->value.string : "");
             break;
         default:
             printf("(not implemented)");
