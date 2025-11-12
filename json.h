@@ -26,6 +26,19 @@ struct JsonArray {
     size_t capacity;
 };
 
+// JSON object key-value pair
+typedef struct {
+    char *key;
+    JsonValue *value;
+} JsonPair;
+
+// JSON object structure
+struct JsonObject {
+    JsonPair *pairs;
+    size_t count;
+    size_t capacity;
+};
+
 // JSON value structure
 struct JsonValue {
     JsonType type;

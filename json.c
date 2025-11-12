@@ -142,6 +142,82 @@ static JsonValue* parse_string(Parser *p) {
     return value;
 }
 
+// Parse object
+static JsonValue* parse_object(Parser *p) {
+    if (peek(p) != '{') return NULL;
+    next(p);
+    
+    JsonObject *obj = malloc(sizeof(JsonObject));
+    obj->capacity = 8;
+    obj->count = 0;
+    obj->pairs = malloc(sizeof(JsonPair) * obj->capacity);
+    
+    skip_whitespace(p);
+    if (peek(p) == '}') {
+        next(p);
+        JsonValue *value = malloc(sizeof(JsonValue));
+        value->type = JSON_OBJECT;
+        value->value.object = obj;
+        return value;
+    }
+    
+    while (true) {
+        skip_whitespace(p);
+        
+        // Parse key (must be string)
+        if (peek(p) != '"') goto error;
+        JsonValue *key_val = parse_string(p);
+        if (!key_val) goto error;
+        
+        skip_whitespace(p);
+        if (peek(p) != ':') {
+            json_free(key_val);
+            goto error;
+        }
+        next(p);
+        
+        // Parse value
+        JsonValue *val = parse_value(p);
+        if (!val) {
+            json_free(key_val);
+            goto error;
+        }
+        
+        // Grow if needed
+        if (obj->count >= obj->capacity) {
+            obj->capacity *= 2;
+            obj->pairs = realloc(obj->pairs, sizeof(JsonPair) * obj->capacity);
+        }
+        
+        obj->pairs[obj->count].key = key_val->value.string;
+        obj->pairs[obj->count].value = val;
+        obj->count++;
+        free(key_val);  // Free the key JsonValue wrapper (not the string)
+        
+        skip_whitespace(p);
+        if (peek(p) == '}') {
+            next(p);
+            break;
+        } else if (peek(p) == ',') {
+            next(p);
+        } else goto error;
+    }
+    
+    JsonValue *value = malloc(sizeof(JsonValue));
+    value->type = JSON_OBJECT;
+    value->value.object = obj;
+    return value;
+    
+error:
+    for (size_t i = 0; i < obj->count; i++) {
+        free(obj->pairs[i].key);
+        json_free(obj->pairs[i].value);
+    }
+    free(obj->pairs);
+    free(obj);
+    return NULL;
+}
+
 // Parse array
 static JsonValue* parse_array(Parser *p) {
     if (peek(p) != '[') {
@@ -283,11 +359,12 @@ static JsonValue* parse_value(Parser *p) {
         return parse_string(p);
     } else if (c == '[') {
         return parse_array(p);
+    } else if (c == '{') {
+        return parse_object(p);
     } else if (c == '-' || isdigit(c)) {
         return parse_number(p);
     }
     
-    // TODO: objects
     return NULL;
 }
 
@@ -322,8 +399,15 @@ void json_free(JsonValue *value) {
         }
         free(array->values);
         free(array);
+    } else if (value->type == JSON_OBJECT && value->value.object != NULL) {
+        JsonObject *obj = value->value.object;
+        for (size_t i = 0; i < obj->count; i++) {
+            free(obj->pairs[i].key);
+            json_free(obj->pairs[i].value);
+        }
+        free(obj->pairs);
+        free(obj);
     }
-    // TODO: Free objects
     
     free(value);
 }
@@ -358,8 +442,16 @@ void json_print(const JsonValue *value) {
             }
             printf("]");
             break;
-        default:
-            printf("(not implemented)");
+        case JSON_OBJECT:
+            printf("{");
+            if (value->value.object) {
+                for (size_t i = 0; i < value->value.object->count; i++) {
+                    if (i > 0) printf(", ");
+                    printf("\"%s\": ", value->value.object->pairs[i].key);
+                    json_print(value->value.object->pairs[i].value);
+                }
+            }
+            printf("}");
             break;
     }
 }
