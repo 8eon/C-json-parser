@@ -4,35 +4,193 @@
 #include <string.h>
 #include <ctype.h>
 
-// TODO: Implement parser
-// Starting with basic structure
+// Parser context
+typedef struct {
+    const char *json;
+    size_t pos;
+    size_t length;
+} Parser;
 
+// Helper: skip whitespace
+static void skip_whitespace(Parser *p) {
+    while (p->pos < p->length && isspace(p->json[p->pos])) {
+        p->pos++;
+    }
+}
+
+// Helper: current character
+static char peek(Parser *p) {
+    if (p->pos >= p->length) {
+        return '\0';
+    }
+    return p->json[p->pos];
+}
+
+// Helper: consume character
+static char next(Parser *p) {
+    if (p->pos >= p->length) {
+        return '\0';
+    }
+    return p->json[p->pos++];
+}
+
+// Forward declaration
+static JsonValue* parse_value(Parser *p);
+
+// Parse null
+static JsonValue* parse_null(Parser *p) {
+    if (p->pos + 4 > p->length || strncmp(&p->json[p->pos], "null", 4) != 0) {
+        return NULL;
+    }
+    p->pos += 4;
+    
+    JsonValue *value = malloc(sizeof(JsonValue));
+    value->type = JSON_NULL;
+    return value;
+}
+
+// Parse boolean
+static JsonValue* parse_bool(Parser *p) {
+    if (p->pos + 4 <= p->length && strncmp(&p->json[p->pos], "true", 4) == 0) {
+        p->pos += 4;
+        JsonValue *value = malloc(sizeof(JsonValue));
+        value->type = JSON_BOOL;
+        value->value.boolean = true;
+        return value;
+    }
+    
+    if (p->pos + 5 <= p->length && strncmp(&p->json[p->pos], "false", 5) == 0) {
+        p->pos += 5;
+        JsonValue *value = malloc(sizeof(JsonValue));
+        value->type = JSON_BOOL;
+        value->value.boolean = false;
+        return value;
+    }
+    
+    return NULL;
+}
+
+// Parse number
+static JsonValue* parse_number(Parser *p) {
+    size_t start = p->pos;
+    
+    // Handle negative
+    if (peek(p) == '-') {
+        next(p);
+    }
+    
+    // Must have at least one digit
+    if (!isdigit(peek(p))) {
+        p->pos = start;
+        return NULL;
+    }
+    
+    // Parse integer part
+    while (isdigit(peek(p))) {
+        next(p);
+    }
+    
+    // Parse decimal part
+    if (peek(p) == '.') {
+        next(p);
+        if (!isdigit(peek(p))) {
+            p->pos = start;
+            return NULL;
+        }
+        while (isdigit(peek(p))) {
+            next(p);
+        }
+    }
+    
+    // Parse exponent
+    if (peek(p) == 'e' || peek(p) == 'E') {
+        next(p);
+        if (peek(p) == '+' || peek(p) == '-') {
+            next(p);
+        }
+        if (!isdigit(peek(p))) {
+            p->pos = start;
+            return NULL;
+        }
+        while (isdigit(peek(p))) {
+            next(p);
+        }
+    }
+    
+    // Convert to number
+    char *endptr;
+    double num = strtod(&p->json[start], &endptr);
+    
+    JsonValue *value = malloc(sizeof(JsonValue));
+    value->type = JSON_NUMBER;
+    value->value.number = num;
+    return value;
+}
+
+// Parse value (dispatcher)
+static JsonValue* parse_value(Parser *p) {
+    skip_whitespace(p);
+    
+    char c = peek(p);
+    
+    if (c == 'n') {
+        return parse_null(p);
+    } else if (c == 't' || c == 'f') {
+        return parse_bool(p);
+    } else if (c == '-' || isdigit(c)) {
+        return parse_number(p);
+    }
+    
+    // TODO: strings, arrays, objects
+    return NULL;
+}
+
+// Main parse function
 JsonValue* json_parse(const char *json_string) {
     if (json_string == NULL) {
         return NULL;
     }
     
-    // TODO: Implement parsing logic
-    fprintf(stderr, "Parser not yet implemented\n");
-    return NULL;
+    Parser parser = {
+        .json = json_string,
+        .pos = 0,
+        .length = strlen(json_string)
+    };
+    
+    return parse_value(&parser);
 }
 
+// Free JSON value
 void json_free(JsonValue *value) {
     if (value == NULL) {
         return;
     }
     
-    // TODO: Implement recursive freeing
+    // TODO: Free nested structures (strings, arrays, objects)
+    
     free(value);
 }
 
+// Print JSON value
 void json_print(const JsonValue *value) {
     if (value == NULL) {
         printf("null");
         return;
     }
     
-    // TODO: Implement printing
-    printf("(not implemented)");
+    switch (value->type) {
+        case JSON_NULL:
+            printf("null");
+            break;
+        case JSON_BOOL:
+            printf("%s", value->value.boolean ? "true" : "false");
+            break;
+        case JSON_NUMBER:
+            printf("%g", value->value.number);
+            break;
+        default:
+            printf("(not implemented)");
+            break;
+    }
 }
 
