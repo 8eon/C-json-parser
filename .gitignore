@@ -1,0 +1,12 @@
+# Build artifacts
+*.o
+json_parser
+json_test
+
+# Output files
+*.json.out
+test_output/
+
+# macOS
+.DS_Store
+
